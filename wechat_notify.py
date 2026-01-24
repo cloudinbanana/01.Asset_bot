@@ -156,7 +156,7 @@ def main():
             preview = None
 
     parts = []
-    parts.append(f"日期: {datetime.date.today().strftime('%Y-%m-%d')}\n抓取{args.status}")
+    parts.append(f"日期: {datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n抓取{args.status}")
     if preview:
         parts.append("")
         parts.append(preview)

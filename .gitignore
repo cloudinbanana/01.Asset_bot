@@ -1,0 +1,8 @@
+# User specified ignores
+data/
+backtest/results/
+
+# Python/System ignores
+__pycache__/
+*.pyc
+.DS_Store

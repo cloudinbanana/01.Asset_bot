@@ -1,0 +1,99 @@
+import pandas as pd
+from backtest.strategies.base import Strategy
+
+"""
+Strategy: Momentum Rotation Top20 Top3 (Top20 选 3)
+
+Description:
+    此策略从 Top20 候选池中选择动量最强的前3名标的进行持有。
+    相比于 Top1 策略，它更加分散，旨在降低单标的风险。
+
+Logic:
+    1. **Rank (排名)**:
+       - 计算 Top20 候选标的的 N日动量 (默认10日)。
+       - 按动量从高到低排序。
+
+    2. **Filter (过滤)**:
+       - 动量必须 > 0。
+       - 价格必须 > 20日均线 (趋势过滤)。
+
+    3. **Selection (选择)**:
+       - 从通过过滤的候选者中，选取前3名。
+
+    4. **Rebalance (调仓)**:
+       - 严格持有选中的 Top3。
+       - 如果当前持仓不在新的 Top3 中，则卖出。
+       - 如果有空位且有新候选者，则买入。
+
+Parameters:
+    - CANDIDATE_POOL = "top20"
+    - HOLD_COUNT = 3
+    - min_hold_days (int): 最小持仓天数 (default: 1)
+    - mom_window (int): 动量窗口 (default: 10)
+    - top_n (int): 持仓数量 (default: 3)
+"""
+
+class MomentumTop20Top3Strategy(Strategy):
+    # Configuration Constants
+    CANDIDATE_POOL = "top20"
+    HOLD_COUNT = 3
+
+    def __init__(self, name="momentum_top20_top3", min_hold_days=1, mom_window=10, top_n=3):
+        super().__init__(name)
+        self.min_hold_days = min_hold_days
+        self.mom_window = mom_window
+        self.top_n = top_n
+        self.candidate_pool = self.CANDIDATE_POOL
+
+    def _momentum(self, series, lag):
+        if len(series) <= lag:
+            return float("nan")
+        return series.iloc[-1] / series.iloc[-1-lag] - 1.0
+    
+    def _rolling_mean(self, series, window):
+        if len(series) < window:
+            return float("nan")
+        return series.rolling(window=window).mean().iloc[-1]
+
+    def next(self, date, panel, top20_candidates, context):
+        current_positions = context.get("positions", [])
+        
+        hist = panel.loc[:date]
+        if len(hist) < self.mom_window + 1:
+            return "hold", None, "insufficient history", {}
+
+        day_prices = hist.iloc[-1]
+        
+        # Rank candidates based on momentum
+        ranked = []
+        for aid in top20_candidates:
+            s = hist[aid]
+            v = self._momentum(s, self.mom_window)
+            p = day_prices.get(aid, float("nan"))
+            if pd.notna(v) and pd.notna(p):
+                ranked.append((aid, v))
+        
+        ranked.sort(key=lambda x: x[1], reverse=True)
+        
+        # Identify valid candidates (Top N + Filtering)
+        valid_candidates = []
+        for aid, mom in ranked:
+            if mom > 0:
+                s = hist[aid]
+                ma20 = self._rolling_mean(s, 20)
+                p = day_prices.get(aid, float("nan"))
+                if pd.notna(p) and pd.notna(ma20) and p > ma20:
+                    valid_candidates.append(aid)
+        
+        # Select Top N from valid
+        target_set = valid_candidates[:self.top_n]
+        
+        rank_info = {"ranks": ranked}
+        
+        current_set = set(current_positions)
+        new_set = set(target_set)
+        
+        if current_set == new_set:
+            return "hold", None, None, rank_info
+        else:
+            return "rebalance", target_set, "rank_change", rank_info

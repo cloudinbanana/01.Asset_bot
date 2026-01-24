@@ -7,6 +7,11 @@ import subprocess
 
 RUN_TZ = os.environ.get("RUN_TZ", "Asia/Shanghai")
 RUN_TIMES = os.environ.get("RUN_TIMES", "00:30,04:30,08:30,12:30,16:30,20:30")
+DEBUG_MODE = True  # Set to True/False to always run in debug mode
+
+STRATEGIES = [
+    "momentum_top20_top1",
+]
 
 def _project_root():
     return os.path.dirname(os.path.abspath(__file__))
@@ -24,6 +29,16 @@ def _run_notify(root, status, excel_path=None):
     cmd = [sys.executable, os.path.join(root, "wechat_notify.py"), "--status", status, "--rows", "20"]
     if excel_path:
         cmd.extend(["--excel", excel_path])
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    return r.returncode, r.stdout, r.stderr
+
+def _run_backtest(root, strategy_name):
+    cmd = [sys.executable, os.path.join(root, "backtest", "run_backtest.py"), "--strategy", strategy_name]
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    return r.returncode, r.stdout, r.stderr
+
+def _run_send_report(root, strategy_name):
+    cmd = [sys.executable, os.path.join(root, "backtest", "send_report.py"), "--strategy", strategy_name]
     r = subprocess.run(cmd, capture_output=True, text=True)
     return r.returncode, r.stdout, r.stderr
 
@@ -63,23 +78,54 @@ def _next_wait_seconds(times, tz):
     target = (now + datetime.timedelta(days=1)).replace(hour=h, minute=m, second=0, microsecond=0)
     return int((target - now).total_seconds())
 
+def _run_once(root):
+    excel_path = _today_excel_path(root)
+    code, out, err = _run_fetch(root)
+    success = (code == 0 and os.path.isfile(excel_path))
+    status = "成功" if success else "失败"
+    ncode, nout, nerr = _run_notify(root, status, excel_path if success else None)
+    print(out or "")
+    print(err or "")
+    print(nout or "")
+    print(nerr or "")
+    
+    if success:
+        for strategy in STRATEGIES:
+            print(f"Running backtest for {strategy}...")
+            bcode, bout, berr = _run_backtest(root, strategy)
+            print(bout or "")
+            print(berr or "")
+            
+            print(f"Sending report for {strategy}...")
+            scode, sout, serr = _run_send_report(root, strategy)
+            print(sout or "")
+            print(serr or "")
+
 def main():
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--debug", action="store_true", help="Run once immediately for debugging")
+    args = parser.parse_args()
+
     root = _project_root()
+    
+    # Check debug mode from args, env var, or constant
+    is_debug = args.debug or os.environ.get("RUN_DEBUG", "").lower() == "true" or DEBUG_MODE
+    
+    if is_debug:
+        print("Running in DEBUG mode (once)...")
+        _run_once(root)
+        return
+
     tz = RUN_TZ
     cfg = RUN_TIMES
     times = _parse_times(cfg)
+    print(f"Runner started. Schedule: {times}, TZ: {tz}")
     while True:
         sec = _next_wait_seconds(times, tz)
+        print(f"Waiting {sec} seconds for next run...")
         time.sleep(max(0, sec))
-        excel_path = _today_excel_path(root)
-        code, out, err = _run_fetch(root)
-        success = (code == 0 and os.path.isfile(excel_path))
-        status = "成功" if success else "失败"
-        ncode, nout, nerr = _run_notify(root, status, excel_path if success else None)
-        print(out or "")
-        print(err or "")
-        print(nout or "")
-        print(nerr or "")
+        _run_once(root)
 
 if __name__ == "__main__":
     main()

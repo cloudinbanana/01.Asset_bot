@@ -1,102 +1,103 @@
 # 项目说明
 
-本项目提供自动抓取资产市值数据并通过企业微信机器人发送通知的完整流程，支持常驻运行和多时点调度。
+本项目提供 **自动抓取资产市值数据**、**多策略量化回测** 以及 **企业微信自动报告** 的完整流程，支持常驻运行和多时点调度。
+
+## 功能特性
+
+1.  **数据抓取**: 每日定时从 companiesmarketcap.com 抓取全球资产市值排名数据。
+2.  **量化回测**: 内置多因子轮动策略引擎，支持自定义策略扩展。
+3.  **自动报告**: 生成包含权益曲线、最大回撤、日收益分布及持仓明细的图表报告，并通过企业微信推送。
 
 ## 文件结构
 
-- `fetch_assets_by_market_cap.py`
-  - 作用：抓取页面数据，保存至 `./data/YYYY-MM-DD_assets_by_market_cap.xlsx`。
-  - 输出列：`Rank, Name, Ticker, Market Cap, Price, Change, Country`。
-- `wechat_notify.py`
-  - 作用：向企业微信机器人发送消息：
-    - 文本：日期 + 抓取状态 + Excel 前 10 行文本预览（不含文件路径）。
-    - 图片：Excel 前 20 行表格图片（列顺序为 `Name, Ticker, Market Cap, Price, Change, Country`，`Country` 最后一列）。
-  - 配置方式（按优先级覆盖）：
-    - 命令行参数：`--webhook <完整URL>` 或 `--key <企业微信机器人 key>`。
-    - 环境变量：`WECHAT_WEBHOOK` 或 `WECHAT_WEBHOOK_KEY`。
-    - 文件内覆盖常量：`WECHAT_WEBHOOK_OVERRIDE` / `WECHAT_WEBHOOK_KEY_OVERRIDE`。
-  - 常用参数：`--excel`、`--status`、`--rows`、`--dry`。
-- `runner.py`
-  - 作用：常驻运行的调度器，默认北京时间 `09:00,12:30,15:30` 自动执行抓取与通知；支持环境变量配置多时点和时区。
-  - 环境变量：
-    - `RUN_TIMES`（逗号分隔的 `HH:MM` 列表，默认 `09:00,12:30,15:30`）
-    - `RUN_TZ`（时区，默认 `Asia/Shanghai`）
+```text
+.
+├── fetch_assets_by_market_cap.py   # 数据抓取脚本
+├── wechat_notify.py                # 抓取状态通知脚本
+├── runner.py                       # 全流程调度器 (抓取 -> 通知 -> 回测 -> 报告)
+├── data/                           # 存放抓取的原始 Excel 数据
+└── backtest/                       # 回测模块
+    ├── run_backtest.py             # 回测执行入口
+    ├── send_report.py              # 回测报告发送入口
+    ├── main/                       # 回测引擎核心
+    ├── strategies/                 # 策略实现目录
+    │   ├── momentum.py             # 长动量轮动策略
+    │   └── medium_term_momentum.py # 中动量轮动策略
+    └── results/                    # 回测产出结果 (CSV/PNG)
+```
 
 ## 运行环境与依赖
 
 - Python 环境：`xbxpy12`
-- 依赖包（抓取与发送）：
-  - `requests`
-  - `beautifulsoup4`
-  - `pandas`
-  - `openpyxl`
-  - `matplotlib`
-  - `pillow`
+- 依赖包：
+  ```bash
+  conda run -n xbxpy12 pip install requests beautifulsoup4 pandas openpyxl matplotlib pillow
+  ```
 
-安装依赖（在 `xbxpy12` 环境中）：
+## 快速开始
 
-```bash
-conda run -n xbxpy12 pip install requests beautifulsoup4 pandas openpyxl matplotlib pillow
-```
+### 1. 数据抓取
 
-## 本地运行
-
-- 生成当日 Excel：
-
+手动触发一次数据抓取：
 ```bash
 conda run -n xbxpy12 python fetch_assets_by_market_cap.py
 ```
+数据将保存至 `./data/YYYY-MM-DD_assets_by_market_cap.xlsx`。
 
-- 发送企业微信（使用当日默认 Excel，发送文本与图片）：
+### 2. 策略回测
+
+运行回测（默认使用 `momentum_rotation` 策略）：
+```bash
+# 运行默认策略
+conda run -n xbxpy12 python backtest/run_backtest.py
+
+# 运行中动量策略
+conda run -n xbxpy12 python backtest/run_backtest.py --strategy medium_term_momentum
+```
+回测结果（CSV数据表与PNG仪表盘）将生成在 `backtest/results/` 目录下。
+
+### 3. 发送报告
+
+将最新的回测结果发送至企业微信：
+```bash
+# 发送默认策略报告
+conda run -n xbxpy12 python backtest/send_report.py
+
+# 发送指定策略报告
+conda run -n xbxpy12 python backtest/send_report.py --strategy medium_term_momentum
+```
+*需配置 `WECHAT_WEBHOOK` 环境变量或通过 `--webhook` 参数指定。*
+
+### 4. 全流程自动化 (Runner)
+
+使用 `runner.py` 进行常驻调度，它会在指定时间点依次执行：**抓取 -> 通知 -> 回测 -> 报告**。
 
 ```bash
-conda run -n xbxpy12 python wechat_notify.py --status 成功 --rows 20 --key <你的企业微信key>
+# 环境变量配置
+export RUN_TIMES="09:00,12:30,15:30"
+export WECHAT_WEBHOOK="https://qyapi.weixin.qq.com/..."
+
+# 启动调度器
+conda run -n xbxpy12 python runner.py
 ```
 
-- Dry-run（不发送，仅输出消息与图片路径）：
+## 内置策略
 
-```bash
-conda run -n xbxpy12 python wechat_notify.py --excel ./data/$(date +%F)_assets_by_market_cap.xlsx --status 成功 --rows 20 --dry
-```
+| 策略代码 | 名称 | 逻辑简述 |
+| :--- | :--- | :--- |
+| `momentum_rotation` | 长动量轮动 | 13日动量排序，20日均线择时，持有期3天 |
+| `medium_term_momentum` | 中动量轮动 | 10日动量排序，0%阈值择时，持有期1天 |
 
-## 服务器部署（Linux，后台运行使用 pm2）
+## 服务器部署 (PM2)
 
-- 安装 pm2（需已安装 Node.js）：
-
-```bash
-npm install -g pm2
-```
-
-- 使用 pm2 常驻运行：
+使用 PM2 后台常驻运行：
 
 ```bash
 pm2 start bash --name assets_runner -- -lc 'conda run -n xbxpy12 python runner.py'
 ```
 
-- 查看日志：
-
+查看日志与状态：
 ```bash
 pm2 logs assets_runner
+pm2 status
 ```
-
-- 重启/停止：
-
-```bash
-pm2 restart assets_runner
-pm2 stop assets_runner
-```
-
-- 开机自启（保存当前进程列表并配置系统）：
-
-```bash
-pm2 save
-pm2 startup
-# 按提示执行输出的命令以完成 systemd/launchd 注册
-```
-
-## 注意事项
-
-- 抓取脚本生成的文件路径：`./data/YYYY-MM-DD_assets_by_market_cap.xlsx`。
-- 通知脚本默认读取当天文件，文本追加前 10 行预览（不含路径），图片为前 20 行表格图。
-- 若 Excel 不存在，通知仅发送文本（状态为“失败”），不会生成图片。
-- 若需通过完整 URL 配置企业微信机器人，请使用 `--webhook <URL>` 或环境变量 `WECHAT_WEBHOOK`。
