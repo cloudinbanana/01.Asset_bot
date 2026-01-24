@@ -83,11 +83,15 @@ def _run_once(root):
     code, out, err = _run_fetch(root)
     success = (code == 0 and os.path.isfile(excel_path))
     status = "成功" if success else "失败"
-    ncode, nout, nerr = _run_notify(root, status, excel_path if success else None)
+    
     print(out or "")
     print(err or "")
-    print(nout or "")
-    print(nerr or "")
+
+    ncode, nout, nerr = 0, "", ""
+    if os.environ.get("WECHAT_WEBHOOK_KEY") or os.environ.get("WECHAT_WEBHOOK"):
+        ncode, nout, nerr = _run_notify(root, status, excel_path if success else None)
+        print(nout or "")
+        print(nerr or "")
     
     if success:
         for strategy in STRATEGIES:
@@ -96,10 +100,11 @@ def _run_once(root):
             print(bout or "")
             print(berr or "")
             
-            print(f"Sending report for {strategy}...")
-            scode, sout, serr = _run_send_report(root, strategy)
-            print(sout or "")
-            print(serr or "")
+            if os.environ.get("WECHAT_WEBHOOK_KEY") or os.environ.get("WECHAT_WEBHOOK"):
+                print(f"Sending report for {strategy}...")
+                scode, sout, serr = _run_send_report(root, strategy)
+                print(sout or "")
+                print(serr or "")
 
 def main():
     import argparse
