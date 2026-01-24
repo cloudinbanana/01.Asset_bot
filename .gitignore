@@ -1,8 +1,9 @@
 # User specified ignores
-data/
-backtest/results/
+# data/  <-- Commented out to allow data persistence
+# backtest/results/ <-- Commented out to allow result persistence
 
 # Python/System ignores
 __pycache__/
 *.pyc
 .DS_Store
+.env

@@ -1,0 +1,63 @@
+name: Daily Asset Fetch & Backtest
+
+on:
+  schedule:
+    # Runs at 00:30, 04:30, 08:30, 12:30, 16:30, 20:30 (Beijing Time)
+    # Beijing is UTC+8
+    # 00:30 CST = 16:30 UTC
+    # 04:30 CST = 20:30 UTC
+    # ...
+    - cron: '30 16,20,0,4,8,12 * * *'
+  workflow_dispatch:  # Allow manual trigger
+
+jobs:
+  run-assets-job:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write  # Needed to push changes
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+      with:
+        fetch-depth: 0  # Fetch all history for backtesting context if needed
+
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+        cache: 'pip'
+
+    - name: Install dependencies
+      run: |
+        python -m pip install --upgrade pip
+        pip install -r requirements.txt
+
+    - name: Run Asset Fetch & Backtest
+      env:
+        WECHAT_WEBHOOK_KEY: ${{ secrets.WECHAT_WEBHOOK_KEY }}
+        RUN_DEBUG: "true" # Ensure it runs once and exits
+        RUN_TZ: "Asia/Shanghai"
+      run: |
+        python runner.py
+
+    - name: Run Claude Analysis
+      if: success()
+      env:
+        ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        WECHAT_WEBHOOK_KEY: ${{ secrets.WECHAT_WEBHOOK_KEY }}
+      run: |
+        python analyze_report.py
+
+    - name: Commit and Push changes
+      run: |
+        git config --global user.name "GitHub Actions Bot"
+        git config --global user.email "actions@github.com"
+        git add data/*.xlsx backtest/results/*.html
+        # Only commit if there are changes
+        if git diff --staged --quiet; then
+          echo "No changes to commit"
+        else
+          git commit -m "Update asset data and backtest reports [skip ci]"
+          git push
+        fi
