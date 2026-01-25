@@ -49,15 +49,22 @@ jobs:
       run: |
         git config --global user.name "GitHub Actions Bot"
         git config --global user.email "actions@github.com"
+        
+        # Ensure we are on main branch
+        git checkout -B main
+        
         git add data/*.xlsx backtest/results/
         # Only commit if there are changes
         if git diff --staged --quiet; then
           echo "No changes to commit"
         else
           git commit -m "Update asset data and backtest reports [skip ci]"
+          
           # Pull latest changes before pushing to avoid conflicts
-          git pull --rebase
-          git push
+          # Use -Xtheirs to favor our (the bot's) changes in case of conflict during rebase
+          git pull --rebase -Xtheirs origin main
+          
+          git push origin main
         fi
 
     - name: Setup Pages
