@@ -409,7 +409,7 @@ def generate_html_report(equity_df, trades_df, metrics, strategy_name, out_path)
             var height = api.size([0, 1])[1] * 0.6;
             
             var rectShape = echarts.graphic.clipRectByRect({{
-                x: start[0],
+                x: start[0] - unitWidth / 2,
                 y: start[1] - height / 2,
                 width: width,
                 height: height
@@ -601,7 +601,7 @@ def generate_html_report(equity_df, trades_df, metrics, strategy_name, out_path)
                         opacity: 0.8
                     }},
                     encode: {{
-                        x: [1, 2],
+                        x: [1],
                         y: 0
                     }},
                     xAxisIndex: 2,

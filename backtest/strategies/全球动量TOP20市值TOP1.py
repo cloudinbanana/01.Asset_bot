@@ -30,7 +30,6 @@ Parameters:
     - CANDIDATE_POOL = "top20"
     - HOLD_COUNT = 1
 """
-strategy_name = "momentum_top20_top1"
 
 class MomentumTop20Top1Strategy(Strategy):
     # Configuration Constants
