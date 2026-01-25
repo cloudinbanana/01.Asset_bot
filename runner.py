@@ -7,7 +7,7 @@ import subprocess
 
 RUN_TZ = os.environ.get("RUN_TZ", "Asia/Shanghai")
 RUN_TIMES = os.environ.get("RUN_TIMES", "00:30,04:30,08:30,12:30,16:30,20:30")
-DEBUG_MODE = False  # Set to True/False to always run in debug mode
+DEBUG_MODE = True  # Set to True/False to always run in debug mode
 
 STRATEGIES = [
     "momentum_top20_top1",
