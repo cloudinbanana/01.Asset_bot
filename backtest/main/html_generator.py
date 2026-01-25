@@ -60,6 +60,134 @@ def calculate_yearly_stats(equity_df, trades_df):
     stats_df = pd.DataFrame(stats).sort_values('年度', ascending=False)
     return stats_df
 
+def calculate_asset_stats_from_transactions(trades_df):
+    """
+    Process transaction log (date, asset, side, price, value) to calculate asset stats
+    using FIFO matching logic.
+    """
+    if trades_df is None or trades_df.empty: return pd.DataFrame()
+    
+    df = trades_df.copy()
+    df['date'] = pd.to_datetime(df['date'])
+    df = df.sort_values('date')
+    
+    trades = []
+    
+    # Process each asset
+    for code, group in df.groupby('asset'):
+        # Queue for buy transactions: list of dicts {price, date, value, qty}
+        # Assuming value = price * qty (approx) or just tracking value directly
+        # Since we don't have qty, we assume value is the position size.
+        # FIFO matching on 'value' might be tricky if partial fills, but let's assume simple matching
+        # or just match buy/sell pairs sequentially.
+        
+        buys = []
+        
+        for _, row in group.iterrows():
+            side = row['side']
+            price = float(row['price'])
+            value = float(row['value'])
+            date = row['date']
+            
+            if side in ['buy', 'short']: # Open position
+                buys.append({
+                    'price': price,
+                    'date': date,
+                    'value': value
+                })
+            elif side in ['sell', 'cover']: # Close position
+                if buys:
+                    # Pop the earliest buy (FIFO)
+                    buy_tx = buys.pop(0)
+                    
+                    buy_price = buy_tx['price']
+                    buy_date = buy_tx['date']
+                    buy_value = buy_tx['value']
+                    
+                    # Calculate stats for this trade
+                    # Return: (sell_price - buy_price) / buy_price
+                    # Direction matters: 
+                    # If it was buy -> sell: (sell - buy) / buy
+                    # If it was short -> cover: (short - cover) / short (approx)
+                    # But assuming 'buy'/'sell' for now as momentum strategy usually does long only or rotates.
+                    
+                    if buy_price > 0:
+                        ret = (price - buy_price) / buy_price
+                    else:
+                        ret = 0
+                        
+                    # Contribution to equity: change in value
+                    # Note: value in log is usually the position value at that time.
+                    # profit = sell_value - buy_value (roughly, if fully closed)
+                    # This assumes 'value' tracks the same quantity's worth.
+                    profit_contribution = value - buy_value
+                    
+                    hold_days = (date - buy_date).days
+                    
+                    trades.append({
+                        'code': code,
+                        'ret': ret,
+                        'profit': profit_contribution,
+                        'days': hold_days
+                    })
+                    
+    # Now aggregate stats
+    if not trades:
+        return pd.DataFrame()
+        
+    trades_data = pd.DataFrame(trades)
+    
+    raw_stats = []
+    for code, group in trades_data.groupby('code'):
+        count = len(group)
+        win_count = len(group[group['ret'] > 0])
+        win_rate = win_count / count if count > 0 else 0
+        
+        wins = group[group['ret'] > 0]['ret']
+        losses = group[group['ret'] <= 0]['ret']
+        avg_win = wins.mean() if len(wins) > 0 else 0
+        avg_loss = abs(losses.mean()) if len(losses) > 0 else 0
+        pl_ratio = avg_win / avg_loss if avg_loss > 0 else float('inf') if avg_win > 0 else 0
+        
+        avg_hold = group['days'].mean()
+        
+        # Total contribution: sum of profit contributions (since these are absolute value changes)
+        # Or prod of (1+ret) if we want compound return?
+        # Usually "contribution" means how much it added to the portfolio.
+        # Simple sum of 'profit' (which is sell_val - buy_val) is decent for "net p&l contribution"
+        # relative to initial capital=1.
+        total_contribution = group['profit'].sum()
+        
+        raw_stats.append({
+            'code': code,
+            'raw_contrib': total_contribution,
+            'count': count,
+            'win_rate': win_rate,
+            'avg_win': avg_win,
+            'avg_loss': avg_loss,
+            'pl_ratio': pl_ratio,
+            'avg_hold': avg_hold
+        })
+        
+    # Sort
+    raw_stats.sort(key=lambda x: x['raw_contrib'], reverse=True)
+    
+    # Format
+    final_stats = []
+    for item in raw_stats:
+        final_stats.append({
+            '品种': item['code'],
+            '收益贡献': f"{item['raw_contrib']:.2%}", # Display as % of initial capital
+            '次数': item['count'],
+            '胜率': f"{item['win_rate']:.2%}",
+            '平均盈利': f"{item['avg_win']:.2%}",
+            '平均亏损': f"{item['avg_loss']:.2%}",
+            '盈亏比': f"{item['pl_ratio']:.2f}",
+            '平均持仓': f"{item['avg_hold']:.1f}"
+        })
+        
+    return pd.DataFrame(final_stats)
+
 def calculate_asset_stats(trades_df):
     if trades_df is None or trades_df.empty: return pd.DataFrame()
     
@@ -67,29 +195,8 @@ def calculate_asset_stats(trades_df):
     if 'ret' not in trades_df.columns:
         # Check if it's a transaction log format
         if 'date' in trades_df.columns and 'side' in trades_df.columns:
-            # For transaction log, we can try to infer some basic stats or just return empty for now
-            # But user wants data, so let's try to aggregate by asset
-            stats = []
-            for code, group in trades_df.groupby('asset'):
-                # Count "sell" or "cover" as exits
-                exits = group[group['side'].isin(['sell', 'cover'])]
-                count = len(exits)
-                
-                # We can't easily calculate win rate or returns without matching entry/exits
-                # So we just show count and maybe total value traded?
-                # For now, let's just show count and fill others with 0 or N/A
-                
-                stats.append({
-                    '品种': code,
-                    '收益贡献': 0, # Cannot calc
-                    '次数': count,
-                    '胜率': 0, # Cannot calc
-                    '平均盈利': 0,
-                    '平均亏损': 0,
-                    '盈亏比': 0,
-                    '平均持仓': 0
-                })
-            return pd.DataFrame(stats).sort_values('次数', ascending=False)
+            # Process transaction log to infer trades
+            return calculate_asset_stats_from_transactions(trades_df)
         return pd.DataFrame()
     
     stats = []

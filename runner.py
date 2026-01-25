@@ -14,7 +14,8 @@ STRATEGIES = [
     "momentum_top20_top3",
     "momentum_top100_top1",
     "momentum_top100_top5",
-    'reversal_top100_top10'
+    'reversal_top100_top10',
+    'reversal_top20_top1'
 ]
 
 def _project_root():
