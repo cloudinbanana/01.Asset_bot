@@ -39,10 +39,6 @@ jobs:
         RUN_TZ: "Asia/Shanghai"
         # No WECHAT keys provided, so notifications will be skipped
       run: |
-        # Debug: Check which strategies are configured
-        echo "=== Checking runner.py strategies ==="
-        grep -A 10 "STRATEGIES =" runner.py
-        echo "====================================="
         python runner.py
 
     - name: Generate Pages Index

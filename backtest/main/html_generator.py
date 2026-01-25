@@ -14,25 +14,40 @@ def calculate_yearly_stats(equity_df, trades_df):
     for year, group in df.groupby('year'):
         year_ret = (1 + group['pct_change'].fillna(0)).prod() - 1
         
-        # Trades in this year (based on exit_date if available, else entry_date)
+        # Trades in this year
+        count = 0
+        win_rate = 0
+        avg_hold = 0
+        
         if not trades_df.empty:
-            # Ensure trades dates are datetime
             t_df = trades_df.copy()
+            # Standard trade log (with exit_date)
             if 'exit_date' in t_df.columns:
                 t_df['exit_date'] = pd.to_datetime(t_df['exit_date'])
                 year_trades = t_df[t_df['exit_date'].dt.year == year]
-            else:
+                count = len(year_trades)
+                win_count = sum(1 for _, t in year_trades.iterrows() if t.get('ret', 0) > 0)
+                win_rate = win_count / count if count > 0 else 0
+                avg_hold = year_trades['days'].mean() if count > 0 and 'days' in year_trades.columns else 0
+            
+            # Standard trade log (with entry_date but no exit_date? rare)
+            elif 'entry_date' in t_df.columns:
                 t_df['entry_date'] = pd.to_datetime(t_df['entry_date'])
                 year_trades = t_df[t_df['entry_date'].dt.year == year]
+                count = len(year_trades)
+                win_count = sum(1 for _, t in year_trades.iterrows() if t.get('ret', 0) > 0)
+                win_rate = win_count / count if count > 0 else 0
+                avg_hold = year_trades['days'].mean() if count > 0 and 'days' in year_trades.columns else 0
                 
-            count = len(year_trades)
-            win_count = sum(1 for _, t in year_trades.iterrows() if t.get('ret', 0) > 0)
-            win_rate = win_count / count if count > 0 else 0
-            avg_hold = year_trades['days'].mean() if count > 0 and 'days' in year_trades.columns else 0
-        else:
-            count = 0
-            win_rate = 0
-            avg_hold = 0
+            # Transaction log (date, side, etc)
+            elif 'date' in t_df.columns and 'side' in t_df.columns:
+                t_df['date'] = pd.to_datetime(t_df['date'])
+                # Count "sell" or "cover" as exits/completed trades for rough stats
+                year_trades = t_df[(t_df['date'].dt.year == year) & (t_df['side'].isin(['sell', 'cover']))]
+                count = len(year_trades)
+                # Cannot calc win_rate/avg_hold easily from raw log
+                win_rate = 0
+                avg_hold = 0
         
         stats.append({
             '年度': year,
@@ -47,6 +62,11 @@ def calculate_yearly_stats(equity_df, trades_df):
 
 def calculate_asset_stats(trades_df):
     if trades_df is None or trades_df.empty: return pd.DataFrame()
+    
+    # Check if we have necessary columns for asset stats
+    if 'ret' not in trades_df.columns:
+        # Return empty for transaction log style as we can't easily calc per-asset stats yet
+        return pd.DataFrame()
     
     stats = []
     for code, group in trades_df.groupby('asset'):
@@ -140,28 +160,44 @@ def get_recent_trades(trades_df, n=10):
     if trades_df is None or trades_df.empty: return pd.DataFrame()
     recent = trades_df.tail(n).copy()
     data = []
-    for _, t in recent.iterrows():
-        # Combine entry and exit info into one row for simplicity or separate?
-        # The reference separates Open and Close actions.
-        # Here we have completed trades mostly.
-        # Let's show completed trades.
-        
-        ret = t['ret']
-        color = "#d93025" if ret > 0 else "#1e8e3e" if ret < 0 else "black"
-        ret_str = f"<span style='color:{color}; font-weight:bold'>{ret:.2%}</span>"
-        
-        data.append({
-            '买入时间': t['entry_date'],
-            '卖出时间': t['exit_date'],
-            '品种': t['asset'],
-            '持仓天数': t['days'],
-            '买入价格': f"{t['entry_price']:.2f}",
-            '卖出价格': f"{t['exit_price']:.2f}",
-            '收益率': ret_str
-        })
+    
+    # Check if standard format
+    if 'entry_date' in recent.columns:
+        for _, t in recent.iterrows():
+            ret = t.get('ret', 0)
+            color = "#d93025" if ret > 0 else "#1e8e3e" if ret < 0 else "black"
+            ret_str = f"<span style='color:{color}; font-weight:bold'>{ret:.2%}</span>"
             
-    df = pd.DataFrame(data).sort_values('卖出时间', ascending=False)
-    return df
+            data.append({
+                '买入时间': t.get('entry_date'),
+                '卖出时间': t.get('exit_date'),
+                '品种': t.get('asset'),
+                '持仓天数': t.get('days'),
+                '买入价格': f"{t.get('entry_price', 0):.2f}",
+                '卖出价格': f"{t.get('exit_price', 0):.2f}",
+                '收益率': ret_str
+            })
+        df = pd.DataFrame(data).sort_values('卖出时间', ascending=False)
+        return df
+    
+    # Transaction Log format
+    elif 'date' in recent.columns and 'side' in recent.columns:
+        for _, t in recent.iterrows():
+            # For transaction log, just show date, asset, side, price, value
+            side = t.get('side', '')
+            color = "#d93025" if side in ['sell', 'cover'] else "#1e8e3e" if side in ['buy', 'short'] else "black"
+            
+            data.append({
+                '时间': t.get('date'),
+                '品种': t.get('asset'),
+                '方向': side,
+                '价格': f"{t.get('price', 0):.2f}",
+                '金额': f"{t.get('value', 0):.2f}"
+            })
+        df = pd.DataFrame(data).sort_values('时间', ascending=False)
+        return df
+        
+    return pd.DataFrame()
 
 def generate_html_report(equity_df, trades_df, metrics, strategy_name, out_path):
     # Filter equity_df to start from first position
