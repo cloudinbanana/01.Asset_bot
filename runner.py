@@ -11,6 +11,10 @@ DEBUG_MODE = True  # Set to True/False to always run in debug mode
 
 STRATEGIES = [
     "momentum_top20_top1",
+    "momentum_top20_top3",
+    "momentum_top100_top1",
+    "momentum_top100_top5",
+    "medium_term_momentum",
 ]
 
 def _project_root():
