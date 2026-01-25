@@ -55,6 +55,8 @@ jobs:
           echo "No changes to commit"
         else
           git commit -m "Update asset data and backtest reports [skip ci]"
+          # Pull latest changes before pushing to avoid conflicts
+          git pull --rebase
           git push
         fi
 
