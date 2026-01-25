@@ -60,6 +60,11 @@ def _parse_rows(html):
                     img = country_el.find("img")
                     if img:
                         country = (img.get("alt") or img.get("title") or "").strip()
+            
+            # Normalization: map Taiwan to China
+            if country and "taiwan" in country.lower():
+                country = "China"
+
             rows.append({
                 "Rank": rank,
                 "Name": name,

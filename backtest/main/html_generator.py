@@ -397,14 +397,21 @@ def generate_html_report(equity_df, trades_df, metrics, strategy_name, out_path)
         // Helper to render Gantt items
         function renderGanttItem(params, api) {{
             var categoryIndex = api.value(0);
-            var start = api.coord([api.value(1), categoryIndex]);
-            var end = api.coord([api.value(2), categoryIndex]);
+            var startIdx = api.value(1);
+            var endIdx = api.value(2);
+            
+            var start = api.coord([startIdx, categoryIndex]);
+            
+            // Calculate width based on unit width to handle out-of-bounds end index safely
+            var unitWidth = api.size([1, 0])[0];
+            var width = (endIdx - startIdx) * unitWidth;
+            
             var height = api.size([0, 1])[1] * 0.6;
             
             var rectShape = echarts.graphic.clipRectByRect({{
                 x: start[0],
                 y: start[1] - height / 2,
-                width: end[0] - start[0],
+                width: width,
                 height: height
             }}, {{
                 x: params.coordSys.x,
