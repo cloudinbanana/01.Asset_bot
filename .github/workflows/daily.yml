@@ -2,8 +2,15 @@ name: Daily Asset Fetch & Backtest
 
 on:
   schedule:
-    # Runs at 00:22, 04:22, 08:22, 12:22, 16:22, 20:22 (Beijing Time)
-    - cron: '22 16,20,0,4,8,12 * * *'
+    # Runs at 00:18, 04:18, 08:18, 12:18, 16:18, 20:18 (Beijing Time)
+    # UTC mapping: 
+    # 16:18 UTC -> 00:18 BJ (Next Day)
+    # 20:18 UTC -> 04:18 BJ (Next Day)
+    # 00:18 UTC -> 08:18 BJ
+    # 04:18 UTC -> 12:18 BJ
+    # 08:18 UTC -> 16:18 BJ
+    # 12:18 UTC -> 20:18 BJ
+    - cron: '18 0,4,8,12,16,20 * * *'
   workflow_dispatch:  # Allow manual trigger
 
 # Sets permissions of the GITHUB_TOKEN to allow deployment to GitHub Pages
