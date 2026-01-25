@@ -52,9 +52,9 @@ def calculate_yearly_stats(equity_df, trades_df):
         stats.append({
             '年度': year,
             '次数': count,
-            '胜率': win_rate,
-            '收益率': year_ret,
-            '平均持仓': avg_hold
+            '胜率': f"{win_rate:.2%}",
+            '收益率': f"{year_ret:.2%}",
+            '平均持仓': f"{avg_hold:.1f}"
         })
         
     stats_df = pd.DataFrame(stats).sort_values('年度', ascending=False)
@@ -65,7 +65,31 @@ def calculate_asset_stats(trades_df):
     
     # Check if we have necessary columns for asset stats
     if 'ret' not in trades_df.columns:
-        # Return empty for transaction log style as we can't easily calc per-asset stats yet
+        # Check if it's a transaction log format
+        if 'date' in trades_df.columns and 'side' in trades_df.columns:
+            # For transaction log, we can try to infer some basic stats or just return empty for now
+            # But user wants data, so let's try to aggregate by asset
+            stats = []
+            for code, group in trades_df.groupby('asset'):
+                # Count "sell" or "cover" as exits
+                exits = group[group['side'].isin(['sell', 'cover'])]
+                count = len(exits)
+                
+                # We can't easily calculate win rate or returns without matching entry/exits
+                # So we just show count and maybe total value traded?
+                # For now, let's just show count and fill others with 0 or N/A
+                
+                stats.append({
+                    '品种': code,
+                    '收益贡献': 0, # Cannot calc
+                    '次数': count,
+                    '胜率': 0, # Cannot calc
+                    '平均盈利': 0,
+                    '平均亏损': 0,
+                    '盈亏比': 0,
+                    '平均持仓': 0
+                })
+            return pd.DataFrame(stats).sort_values('次数', ascending=False)
         return pd.DataFrame()
     
     stats = []
@@ -83,18 +107,71 @@ def calculate_asset_stats(trades_df):
         avg_hold = group['days'].mean() if 'days' in group.columns else 0
         total_contribution = (1 + group['ret']).prod() - 1
         
+        # Format percentages
+        win_rate_str = f"{win_rate:.2%}"
+        total_contribution_str = f"{total_contribution:.2%}"
+        avg_win_str = f"{avg_win:.2%}"
+        avg_loss_str = f"{avg_loss:.2%}"
+        
         stats.append({
             '品种': code,
-            '收益贡献': total_contribution,
+            '收益贡献': total_contribution_str,
             '次数': count,
-            '胜率': win_rate,
-            '平均盈利': avg_win,
-            '平均亏损': -avg_loss,
-            '盈亏比': pl_ratio,
-            '平均持仓': avg_hold
+            '胜率': win_rate_str,
+            '平均盈利': avg_win_str,
+            '平均亏损': avg_loss_str,
+            '盈亏比': f"{pl_ratio:.2f}",
+            '平均持仓': f"{avg_hold:.1f}"
         })
         
-    return pd.DataFrame(stats).sort_values('收益贡献', ascending=False)
+    # Sort by raw total contribution (need to recalc or store raw value for sorting)
+    # To keep it simple, we sort by '次数' or just return as is, or we store raw values for sorting first
+    
+    # Let's re-do the list to include raw values for sorting
+    raw_stats = []
+    for code, group in trades_df.groupby('asset'):
+        count = len(group)
+        win_count = len(group[group['ret'] > 0])
+        win_rate = win_count / count if count > 0 else 0
+        
+        wins = group[group['ret'] > 0]['ret']
+        losses = group[group['ret'] <= 0]['ret']
+        avg_win = wins.mean() if len(wins) > 0 else 0
+        avg_loss = abs(losses.mean()) if len(losses) > 0 else 0
+        pl_ratio = avg_win / avg_loss if avg_loss > 0 else float('inf') if avg_win > 0 else 0
+        
+        avg_hold = group['days'].mean() if 'days' in group.columns else 0
+        total_contribution = (1 + group['ret']).prod() - 1
+        
+        raw_stats.append({
+            'code': code,
+            'raw_contrib': total_contribution,
+            'count': count,
+            'win_rate': win_rate,
+            'avg_win': avg_win,
+            'avg_loss': avg_loss,
+            'pl_ratio': pl_ratio,
+            'avg_hold': avg_hold
+        })
+        
+    # Sort
+    raw_stats.sort(key=lambda x: x['raw_contrib'], reverse=True)
+    
+    # Format
+    final_stats = []
+    for item in raw_stats:
+        final_stats.append({
+            '品种': item['code'],
+            '收益贡献': f"{item['raw_contrib']:.2%}",
+            '次数': item['count'],
+            '胜率': f"{item['win_rate']:.2%}",
+            '平均盈利': f"{item['avg_win']:.2%}",
+            '平均亏损': f"{item['avg_loss']:.2%}",
+            '盈亏比': f"{item['pl_ratio']:.2f}",
+            '平均持仓': f"{item['avg_hold']:.1f}"
+        })
+        
+    return pd.DataFrame(final_stats)
 
 def calculate_drawdown_stats(equity_df):
     if equity_df is None or equity_df.empty: return pd.DataFrame()
@@ -147,14 +224,101 @@ def calculate_drawdown_stats(equity_df):
             '前高时间': peak_date,
             '收复时间': '未收复',
             '回撤底部': current_min_date,
-            '回撤率': current_min_dd,
+            '回撤率': f"{current_min_dd:.2%}",
             '下降天数': (current_min_date - peak_date).days if current_min_date else 0,
             '回升天数': (dates.iloc[-1] - current_min_date).days if current_min_date else 0,
             '总天数': (dates.iloc[-1] - peak_date).days
         })
         
-    stats_df = pd.DataFrame(periods).sort_values('回撤率', ascending=True).head(5)
-    return stats_df
+    stats_df = pd.DataFrame(periods)
+    # Convert string percentage back to float for sorting if needed, or just sort before formatting
+    # But since we format on the fly, let's just assume periods is small and we can sort manually or 
+    # better: keep raw value for sorting.
+    
+    # Re-do with raw value for sorting
+    periods_raw = []
+    
+    # ... Wait, the previous logic was accumulating into `periods` list directly.
+    # To fix sorting properly, let's separate calculation and formatting.
+    
+    # Let's revert the in-loop formatting and do it at the end.
+    pass 
+
+# Redefine calculate_drawdown_stats to be cleaner
+def calculate_drawdown_stats(equity_df):
+    if equity_df is None or equity_df.empty: return pd.DataFrame()
+    
+    df = equity_df.copy()
+    df['date'] = pd.to_datetime(df['date'])
+    equity = df['equity']
+    dates = df['date']
+    
+    peak_date = dates.iloc[0]
+    peak_val = equity.iloc[0]
+    
+    current_dd_start = None
+    current_min_dd = 0
+    current_min_date = None
+    
+    periods = []
+    
+    for i in range(len(equity)):
+        val = equity.iloc[i]
+        date = dates.iloc[i]
+        
+        if val >= peak_val:
+            if current_dd_start is not None:
+                periods.append({
+                    'peak_date': peak_date,
+                    'recover_date': date,
+                    'bottom_date': current_min_date,
+                    'dd': current_min_dd,
+                    'drop_days': (current_min_date - peak_date).days,
+                    'recover_days': (date - current_min_date).days,
+                    'total_days': (date - peak_date).days
+                })
+                current_dd_start = None
+                current_min_dd = 0
+            
+            peak_val = val
+            peak_date = date
+        else:
+            dd = val / peak_val - 1
+            if current_dd_start is None:
+                current_dd_start = date
+            
+            if dd < current_min_dd:
+                current_min_dd = dd
+                current_min_date = date
+    
+    if current_dd_start is not None:
+         periods.append({
+            'peak_date': peak_date,
+            'recover_date': '未收复',
+            'bottom_date': current_min_date,
+            'dd': current_min_dd,
+            'drop_days': (current_min_date - peak_date).days if current_min_date else 0,
+            'recover_days': (dates.iloc[-1] - current_min_date).days if current_min_date else 0,
+            'total_days': (dates.iloc[-1] - peak_date).days
+        })
+        
+    # Sort by drawdown (ascending because negative)
+    periods.sort(key=lambda x: x['dd'])
+    top5 = periods[:5]
+    
+    final_stats = []
+    for p in top5:
+        final_stats.append({
+            '前高时间': p['peak_date'],
+            '收复时间': p['recover_date'],
+            '回撤底部': p['bottom_date'],
+            '回撤率': f"{p['dd']:.2%}",
+            '下降天数': p['drop_days'],
+            '回升天数': p['recover_days'],
+            '总天数': p['total_days']
+        })
+        
+    return pd.DataFrame(final_stats)
 
 def get_recent_trades(trades_df, n=10):
     if trades_df is None or trades_df.empty: return pd.DataFrame()
